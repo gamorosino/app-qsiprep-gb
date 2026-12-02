@@ -89,12 +89,11 @@ if [[ $dwi_use_bidsguess == "true" ]]; then
         for fn in "$dir"/$base.*; do
             # Handle both single- and double-extension files (.nii.gz)
             if [[ "$fn" == *.nii.gz ]]; then
-                dst="$dir/sub-${sub}${tag}_dwi.nii.gz"
+                mv "$fn" "$dir/sub-${sub}${tag}_dwi.nii.gz"
             else
                 ext="${fn##*.}"
-                dst="$dir/sub-${sub}${tag}_dwi.${ext}"
+                mv "$fn" "$dir/sub-${sub}${tag}_dwi.${ext}"
             fi
-            [[ "$fn" != "$dst" ]] && mv "$fn" "$dst"
         done
 
         ((i++))
