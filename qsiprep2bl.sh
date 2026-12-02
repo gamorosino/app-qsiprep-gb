@@ -19,6 +19,9 @@ space=$(jq -r .output_space config.json)
 xflip=$(jq -r .xflip config.json)
 ses=$(jq -r '._inputs[] | select(.id == "dwi") | .meta.session' config.json)
 ses=($ses)
+# Strip underscores from session label: config may store "pre_train" but BIDS
+# directory (and QSIPrep output) uses "pretrain" (BIDS forbids underscores in entities).
+ses[0]="${ses[0]//_/}"
 acq=$(jq -r '._inputs[] | select(.id == "dwi") | .meta.acq' config.json)
 acq=($acq)
 
@@ -59,13 +62,10 @@ elif [ $space == "MNI152NLin2009cAsym" ]; then
 fi
 
 # copy dwi output to bl output dir
-## TODO: rerun with template space to check "space" label for dwi output
-# cp $outsub/dwi/${outfile}*_space-T1w*_desc-preproc*_dwi.nii.gz output_dwi/dwi.nii.gz
-# cp $outsub/dwi/${outfile}*_space-T1w*_desc-preproc*_dwi.bvec output_dwi/dwi.bvecs
-# cp $outsub/dwi/${outfile}*_space-T1w*_desc-preproc*_dwi.bval output_dwi/dwi.bvals
-cp $outsub/dwi/${outfile}*_space-ACPC*_desc-preproc*_dwi.nii.gz output_dwi/dwi.nii.gz
-cp $outsub/dwi/${outfile}*_space-ACPC*_desc-preproc*_dwi.bvec output_dwi/dwi.bvecs
-cp $outsub/dwi/${outfile}*_space-ACPC*_desc-preproc*_dwi.bval output_dwi/dwi.bvals
+# Use output_space from config (e.g. T1w); QSIPrep 0.24.0 no longer uses "ACPC".
+cp $outsub/dwi/${outfile}*_space-${space}*_desc-preproc*_dwi.nii.gz output_dwi/dwi.nii.gz
+cp $outsub/dwi/${outfile}*_space-${space}*_desc-preproc*_dwi.bvec output_dwi/dwi.bvecs
+cp $outsub/dwi/${outfile}*_space-${space}*_desc-preproc*_dwi.bval output_dwi/dwi.bvals
 
 # copy over report html to output dir
 for html in $(cd $outstem && find -name "*.html"); do
@@ -102,7 +102,7 @@ fi
 
 # copy confounds.tsv file to regressors directory
 [ ! -d ./regressors ] && mkdir -p regressors
-[ ! -f ./regressors/regressors.tsv ] && cp $outsub/dwi/*desc-confounds*.tsv ./regressors/regressors.tsv
+[ ! -f ./regressors/regressors.tsv ] && cp "$(find $outsub/dwi -name '*desc-confounds*.tsv' | head -1)" ./regressors/regressors.tsv
 
 # copy dwiqc.json file to dwiqc directory
 ## qsiprep 0.24.0: qc file is now a single line csv

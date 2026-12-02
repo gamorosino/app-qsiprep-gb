@@ -81,7 +81,8 @@ dwi_use_bidsguess=$(jq -r .dwi_use_bidsguess config.json)
 if [[ $dwi_use_bidsguess == "true" ]]; then
     echo "Renaming DWI files sequentially (_run-1, _run-2, ...) with optional BidsGuess override."
     i=1
-    find bids/sub-$sub -type f -path "*/dwi/*.json" | sort | while read -r json; do
+    # Process substitution keeps i in the parent shell so the counter increments correctly.
+    while read -r json; do
         base=$(basename "$json" .json)
         dir=$(dirname "$json")
 
@@ -110,7 +111,7 @@ if [[ $dwi_use_bidsguess == "true" ]]; then
         done
 
         ((i++))
-    done
+    done < <(find bids/sub-$sub -type f -path "*/dwi/*.json" | sort)
 fi
 
 # clean work/output dirs
@@ -124,8 +125,8 @@ export SINGULARITYENV_TEMPLATEFLOW_HOME=$PWD/templateflow
 # FreeSurfer license check
 [ -z "$FREESURFER_LICENSE" ] && echo "Please set FREESURFER_LICENSE in .bashrc" && exit 1;
 
-# sanity check
-tree bids
+# sanity check (tree is not available on all HPC nodes)
+find bids | head -60
 
 # --- bvec/bval integrity check ---
 echo ">>> Checking and fixing DWI bvec integrity..."
