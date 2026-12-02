@@ -31,16 +31,10 @@ bl2bids
 find bids -type f -name "*.json" | while read -r js; do
     dir_ses=$(echo "$js" | grep -oP '(?<=/ses-)[^/]+' || true)
     [ -z "$dir_ses" ] && continue
-    json_ses=$(python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print(d.get('session',''))" "$js" 2>/dev/null || true)
+    json_ses=$(jq -r '.session // empty' "$js" 2>/dev/null || true)
     if [[ -n "$json_ses" && "$json_ses" != "$dir_ses" ]]; then
         echo "Fixing session in $js: '$json_ses' → '$dir_ses'"
-        python3 -c "
-import json, sys
-p = sys.argv[1]; ses = sys.argv[2]
-with open(p) as f: d = json.load(f)
-d['session'] = ses
-with open(p, 'w') as f: json.dump(d, f, indent=2)
-" "$js" "$dir_ses"
+        jq --arg ses "$dir_ses" '.session = $ses' "$js" > tmp_js && mv tmp_js "$js"
     fi
 done
 
