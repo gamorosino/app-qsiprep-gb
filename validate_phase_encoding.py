@@ -68,7 +68,10 @@ def validate_json(json_path, fix=False):
             print(f"  → Fixed: set PhaseEncodingDirection = '{guess}'")
             return True
         else:
-            print("  → Could not infer direction.")
+            meta["PhaseEncodingDirection"] = "j"
+            json_path.write_text(json.dumps(meta, indent=2))
+            print("  → Could not infer direction; defaulting to 'j' (AP).")
+            return True
     return False
 
 
