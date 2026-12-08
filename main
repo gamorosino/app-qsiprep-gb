@@ -76,6 +76,49 @@ fi
 [ $skipbidsvalidation == "true" ] && optional="$optional --skip-bids-validation"
 [ $infant == "true" ] && optional="$optional --infant"
 
+# --- Rescue missing DWI inputs from bl2bids ---
+# bl2bids assigns _run-1 to every DWI it processes. When 2+ DWI inputs are
+# provided, all share the same _run-1 target path; the 2nd (and beyond) fail
+# silently so only the first DWI ends up in BIDS, causing QSIPrep's
+# distortion_merger to fail with "Found 1 distortion group".
+if [[ $dwi == *","* ]]; then
+    _ses=$(find "bids/sub-${sub}" -mindepth 1 -maxdepth 1 -type d -name "ses-*" 2>/dev/null | head -1 | sed 's|.*/ses-||')
+    if [[ -n "$_ses" ]]; then
+        _bids_dwi="bids/sub-${sub}/ses-${_ses}/dwi"
+    else
+        _bids_dwi="bids/sub-${sub}/dwi"
+    fi
+
+    IFS=',' read -ra _dwi_paths <<< "$dwi"
+    _n_dwi=${#_dwi_paths[@]}
+    _n_bids=$(find "$_bids_dwi" -maxdepth 1 -name "*.json" 2>/dev/null | wc -l)
+
+    echo "Multi-DWI rescue: $_n_dwi inputs, $_n_bids JSON sidecars in BIDS"
+
+    if [[ $_n_bids -lt $_n_dwi ]]; then
+        echo "Linking missing DWI inputs into BIDS (inputs $((_n_bids+1)) through $_n_dwi)"
+        for (( _idx=_n_bids; _idx<_n_dwi; _idx++ )); do
+            _run_n=$((_idx + 1))
+            _src="${_dwi_paths[$_idx]}"
+            _src_base="${_src%.nii.gz}"
+            if [[ -n "$_ses" ]]; then
+                _bids_name="sub-${sub}_ses-${_ses}_run-${_run_n}_dwi"
+            else
+                _bids_name="sub-${sub}_run-${_run_n}_dwi"
+            fi
+
+            [[ -f "$_src" && ! -f "${_bids_dwi}/${_bids_name}.nii.gz" ]] && \
+                ln "$_src" "${_bids_dwi}/${_bids_name}.nii.gz"
+            for _ext in bval bvec json; do
+                _src_ext="${_src_base}.${_ext}"
+                _dst_ext="${_bids_dwi}/${_bids_name}.${_ext}"
+                [[ -f "$_src_ext" && ! -f "$_dst_ext" ]] && ln "$_src_ext" "$_dst_ext"
+            done
+            echo "  Linked input $((_idx+1)) as ${_bids_name}.*"
+        done
+    fi
+fi
+
 # --- Smart DWI renaming: sequential runs, optional BidsGuess ---
 dwi_use_bidsguess=$(jq -r .dwi_use_bidsguess config.json)
 if [[ $dwi_use_bidsguess == "true" ]]; then
