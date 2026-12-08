@@ -89,7 +89,9 @@ if [[ $dwi == *","* ]]; then
         _bids_dwi="bids/sub-${sub}/dwi"
     fi
 
-    IFS=',' read -ra _dwi_paths <<< "$dwi"
+    # Use jq to extract clean paths (avoids bracket/quote contamination from
+    # splitting a JSON-array string on commas with IFS)
+    mapfile -t _dwi_paths < <(jq -r 'if (.dwi | type) == "array" then .dwi[] else .dwi end' config.json)
     _n_dwi=${#_dwi_paths[@]}
     _n_bids=$(find "$_bids_dwi" -maxdepth 1 -name "*.json" 2>/dev/null | wc -l)
 
@@ -109,11 +111,24 @@ if [[ $dwi == *","* ]]; then
 
             [[ -f "$_src" && ! -f "${_bids_dwi}/${_bids_name}.nii.gz" ]] && \
                 ln "$_src" "${_bids_dwi}/${_bids_name}.nii.gz"
-            for _ext in bval bvec json; do
-                _src_ext="${_src_base}.${_ext}"
-                _dst_ext="${_bids_dwi}/${_bids_name}.${_ext}"
-                [[ -f "$_src_ext" && ! -f "$_dst_ext" ]] && ln "$_src_ext" "$_dst_ext"
-            done
+
+            # bval: brainlife stores as .bvals (plural); BIDS wants .bval
+            _src_bval="${_src_base}.bval"
+            [[ ! -f "$_src_bval" && -f "${_src_base}.bvals" ]] && _src_bval="${_src_base}.bvals"
+            _dst_bval="${_bids_dwi}/${_bids_name}.bval"
+            [[ -f "$_src_bval" && ! -f "$_dst_bval" ]] && ln "$_src_bval" "$_dst_bval"
+
+            # bvec: brainlife stores as .bvecs (plural); BIDS wants .bvec
+            _src_bvec="${_src_base}.bvec"
+            [[ ! -f "$_src_bvec" && -f "${_src_base}.bvecs" ]] && _src_bvec="${_src_base}.bvecs"
+            _dst_bvec="${_bids_dwi}/${_bids_name}.bvec"
+            [[ -f "$_src_bvec" && ! -f "$_dst_bvec" ]] && ln "$_src_bvec" "$_dst_bvec"
+
+            # json sidecar
+            _src_json="${_src_base}.json"
+            _dst_json="${_bids_dwi}/${_bids_name}.json"
+            [[ -f "$_src_json" && ! -f "$_dst_json" ]] && ln "$_src_json" "$_dst_json"
+
             echo "  Linked input $((_idx+1)) as ${_bids_name}.*"
         done
     fi
