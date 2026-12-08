@@ -124,10 +124,36 @@ if [[ $dwi == *","* ]]; then
             _dst_bvec="${_bids_dwi}/${_bids_name}.bvec"
             [[ -f "$_src_bvec" && ! -f "$_dst_bvec" ]] && ln "$_src_bvec" "$_dst_bvec"
 
-            # json sidecar
+            # json sidecar: link if present, otherwise synthesize from brainlife metadata
             _src_json="${_src_base}.json"
             _dst_json="${_bids_dwi}/${_bids_name}.json"
-            [[ -f "$_src_json" && ! -f "$_dst_json" ]] && ln "$_src_json" "$_dst_json"
+            if [[ -f "$_src_json" && ! -f "$_dst_json" ]]; then
+                ln "$_src_json" "$_dst_json"
+            elif [[ ! -f "$_dst_json" ]]; then
+                # brainlife does not write dwi.json on disk; synthesize from config._inputs
+                _dataset_id=$(basename "$(dirname "$_src")")
+                python3 -c "
+import json, sys
+cfg = json.load(open('config.json'))
+ds_id = sys.argv[1]
+meta = {}
+for inp in cfg.get('_inputs', []):
+    if inp.get('dataset_id') == ds_id:
+        meta = inp.get('meta', {})
+        break
+keep = ['PhaseEncodingDirection', 'TotalReadoutTime', 'EffectiveEchoSpacing',
+        'PixelBandwidth', 'BandwidthPerPixelPhaseEncode']
+sidecar = {k: meta[k] for k in keep if k in meta}
+sidecar['subject'] = sys.argv[2]
+if sys.argv[3]:
+    sidecar['session'] = sys.argv[3]
+sidecar['run'] = sys.argv[4]
+json.dump(sidecar, open(sys.argv[5], 'w'), indent=2)
+ped = sidecar.get('PhaseEncodingDirection', 'MISSING')
+print('  Synthesized JSON for input ' + sys.argv[4] + ': PhaseEncodingDirection=' + str(ped))
+" "$_dataset_id" "$sub" "$_ses" "$_run_n" "$_dst_json" \
+                    || echo "  Warning: could not synthesize JSON sidecar for input $((_idx+1))"
+            fi
 
             echo "  Linked input $((_idx+1)) as ${_bids_name}.*"
         done
