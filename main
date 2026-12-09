@@ -261,7 +261,7 @@ singularity exec -e  docker://pennlinc/qsiprep:1.0.1 python ./validate_phase_enc
 #docker://docker://pennlinc/qsiprep:1.0.1 \
 # --- Run QSIPrep ---
 time singularity exec -e \
-     docker://pennbbl/qsiprep:0.24.0 \
+     docker://pennlinc/qsiprep:1.0.1 \
     qsiprep \
     --fs-license-file license.txt \
     --anat-modality T1w \
