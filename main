@@ -98,6 +98,28 @@ if [[ $dwi == *","* ]]; then
     echo "Multi-DWI rescue: $_n_dwi inputs, $_n_bids JSON sidecars in BIDS"
 
     if [[ $_n_bids -lt $_n_dwi ]]; then
+        # bl2bids processes each DWI independently; when input N+1 fails to
+        # link its NIfTI (slot already taken by input N), outputSidecar still
+        # overwrites the existing JSON with input N+1's metadata, corrupting
+        # earlier inputs' PhaseEncodingDirection.  Restore from config._inputs.
+        python3 -c "
+import json, glob, sys
+cfg = json.load(open('config.json'))
+bids_dwi = sys.argv[1]
+dwi_inputs = [inp for inp in cfg.get('_inputs', []) if inp.get('id') == 'dwi']
+jsons = sorted(j for j in glob.glob(bids_dwi + '/*.json') if 'sbref' not in j)
+for js, inp in zip(jsons, dwi_inputs):
+    ped = inp.get('meta', {}).get('PhaseEncodingDirection')
+    if not ped: continue
+    with open(js) as f: meta = json.load(f)
+    actual = meta.get('PhaseEncodingDirection')
+    if actual != ped:
+        print('  Restoring PE in ' + js + ': ' + str(actual) + ' -> ' + ped)
+        meta['PhaseEncodingDirection'] = ped
+        with open(js, 'w') as f: json.dump(meta, f, indent=2)
+    else:
+        print('  PE in ' + js + ': ' + str(actual) + ' (correct)')
+" "$_bids_dwi"
         echo "Linking missing DWI inputs into BIDS (inputs $((_n_bids+1)) through $_n_dwi)"
         for (( _idx=_n_bids; _idx<_n_dwi; _idx++ )); do
             _run_n=$((_idx + 1))
