@@ -97,12 +97,9 @@ if [[ $dwi == *","* ]]; then
 
     echo "Multi-DWI rescue: $_n_dwi inputs, $_n_bids JSON sidecars in BIDS"
 
-    if [[ $_n_bids -lt $_n_dwi ]]; then
-        # bl2bids processes each DWI independently; when input N+1 fails to
-        # link its NIfTI (slot already taken by input N), outputSidecar still
-        # overwrites the existing JSON with input N+1's metadata, corrupting
-        # earlier inputs' PhaseEncodingDirection.  Restore from config._inputs.
-        python3 -c "
+    # Always restore PE directions for multi-DWI regardless of JSON count.
+    # bl2bids overwrites the first input's JSON when processing later inputs.
+    python3 -c "
 import json, glob, sys
 cfg = json.load(open('config.json'))
 bids_dwi = sys.argv[1]
@@ -120,6 +117,8 @@ for js, inp in zip(jsons, dwi_inputs):
     else:
         print('  PE in ' + js + ': ' + str(actual) + ' (correct)')
 " "$_bids_dwi"
+
+    if [[ $_n_bids -lt $_n_dwi ]]; then
         echo "Linking missing DWI inputs into BIDS (inputs $((_n_bids+1)) through $_n_dwi)"
         for (( _idx=_n_bids; _idx<_n_dwi; _idx++ )); do
             _run_n=$((_idx + 1))
@@ -187,6 +186,7 @@ dwi_use_bidsguess=$(jq -r .dwi_use_bidsguess config.json)
 if [[ $dwi_use_bidsguess == "true" ]]; then
     echo "Renaming DWI files sequentially (_run-1, _run-2, ...) with optional BidsGuess override."
     i=1
+    declare -A _used_tags
     # Process substitution keeps i in the parent shell so the counter increments correctly.
     while read -r json; do
         base=$(basename "$json" .json)
@@ -195,13 +195,18 @@ if [[ $dwi_use_bidsguess == "true" ]]; then
         # define default tag
         run_tag="_run-${i}"
         guess=$(jq -r '.BidsGuess[1] // empty' "$json")
+        # BidsGuess values often end in _dwi (the BIDS suffix); strip it here
+        # because the rename destination already appends _dwi itself.
+        guess="${guess%_dwi}"
 
-        # if valid BidsGuess, replace run_tag with it
-        if [[ -n "$guess" && "$guess" != "null" ]]; then
+        # Use BidsGuess only when the tag is non-empty and hasn't been used yet.
+        # Fall back to _run-N on collision so both runs get unique names.
+        if [[ -n "$guess" && "$guess" != "null" && -z "${_used_tags[$guess]+x}" ]]; then
             tag="$guess"
         else
             tag="$run_tag"
         fi
+        _used_tags[$tag]=1
 
         echo "Renaming $base files → tag: $tag"
 
@@ -213,11 +218,13 @@ if [[ $dwi_use_bidsguess == "true" ]]; then
                 ext="${fn##*.}"
                 dst="$dir/sub-${sub}${tag}_dwi.${ext}"
             fi
-            [[ "$fn" != "$dst" ]] && mv "$fn" "$dst"
+            # Skip if same filename OR same inode (hard-linked duplicates from bl2bids)
+            [[ "$fn" != "$dst" ]] && [[ ! "$fn" -ef "$dst" ]] && mv "$fn" "$dst"
         done
 
         ((i++))
     done < <(find bids/sub-$sub -type f -path "*/dwi/*.json" | sort)
+    unset _used_tags
 fi
 
 # clean work/output dirs
